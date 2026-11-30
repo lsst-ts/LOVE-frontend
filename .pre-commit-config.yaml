@@ -12,7 +12,7 @@ repos:
     rev: v3.0.0-alpha.6
     hooks:
       - id: prettier
-        files: \.[j]sx?|\.css$  # *.js, *.jsx and css
+        files: \.(jsx?|css)$  # *.js, *.jsx and css
         types: [file]
         exclude: docs/
 
