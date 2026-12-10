@@ -21,17 +21,32 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 
 import React, { Component } from 'react';
 import PropTypes from 'prop-types';
-import { Howl } from 'howler';
+import { Howl, Howler } from 'howler';
 import isEqual from 'lodash/isEqual';
 import { throttle } from 'lodash';
 
 import { severityEnum, ALARM_SOUND_THROTLING_TIME_MS } from 'Config';
 
 import { isAcknowledged, isMuted, isActive } from '../AlarmUtils';
+import requestTabLeadership from './tabLeader';
 import warningFile from '../../../sounds/warning.mp3';
 import seriousFile from '../../../sounds/serious.mp3';
 import criticalFile from '../../../sounds/critical.mp3';
 
+const TAB_LEADERSHIP_NAME = 'love-alarm-audio';
+const USER_ACTIVATION_EVENTS = ['pointerdown', 'keydown', 'touchend'];
+
+/**
+ * Component that plays sounds when alarms are triggered.
+ *
+ * It is rendered in every open tab, but only one tab (the leader) actually plays the sounds,
+ * otherwise every alarm would be heard once per open tab.
+ * The leader keeps playing sounds even when it is not focused or visible.
+ * When the leader tab is closed another tab takes over.
+ * A tab only competes for leadership once it is allowed to play audio
+ * (browsers' autoplay policies require a user interaction first),
+ * so a tab that would be silent never becomes the leader.
+ */
 export default class AlarmAudio extends Component {
   static propTypes = {
     /** List of all the alarms that are displayed */
@@ -60,6 +75,9 @@ export default class AlarmAudio extends Component {
       minSeveritySound: severityEnum.critical + 1,
     };
 
+    this.isLeader = false;
+    this.releaseLeadership = null;
+
     this.warningSound = this.createSound(warningFile, 'warning');
     this.seriousSound = this.createSound(seriousFile, 'serious');
     // While a critical alarm is active, the critical sound is repeated in a cycle
@@ -81,10 +99,58 @@ export default class AlarmAudio extends Component {
 
   componentDidMount = () => {
     this.props.subscribeToStreams();
+    if (this.canPlayAudio()) {
+      this.requestLeadership();
+    } else {
+      USER_ACTIVATION_EVENTS.forEach((event) => window.addEventListener(event, this.onUserActivation, true));
+    }
   };
 
   componentWillUnmount = () => {
     this.props.unsubscribeToStreams();
+    this.removeUserActivationListeners();
+    if (this.releaseLeadership) {
+      this.releaseLeadership();
+      this.releaseLeadership = null;
+    }
+    this.throtCheckAndNotifyAlarms.cancel();
+    this.stopAllSounds();
+  };
+
+  /**
+   * Whether the browser allows this tab to play audio,
+   * i.e. the user has interacted with it or autoplay is allowed.
+   */
+  canPlayAudio = () => {
+    if (!navigator.userActivation) return true;
+    return navigator.userActivation.hasBeenActive || Howler.ctx?.state === 'running';
+  };
+
+  onUserActivation = () => {
+    this.removeUserActivationListeners();
+    this.requestLeadership();
+  };
+
+  removeUserActivationListeners = () => {
+    USER_ACTIVATION_EVENTS.forEach((event) => window.removeEventListener(event, this.onUserActivation, true));
+  };
+
+  requestLeadership = () => {
+    if (this.releaseLeadership) return;
+    this.releaseLeadership = requestTabLeadership(TAB_LEADERSHIP_NAME, this.onLeadershipChange);
+  };
+
+  onLeadershipChange = (isLeader) => {
+    this.isLeader = isLeader;
+    if (isLeader) {
+      // Take over: keep notifying alarms that are still active (e.g. the critical cycle).
+      // Comparing the alarms against themselves avoids replaying sounds already heard in the previous leader.
+      if (this.props.alarms?.length > 0) {
+        this.checkAndNotifyAlarms(this.props.alarms, this.props.alarms);
+      }
+    } else {
+      this.stopAllSounds();
+    }
   };
 
   componentDidUpdate = (prevProps, prevState) => {
@@ -164,6 +230,8 @@ export default class AlarmAudio extends Component {
   throtCheckAndNotifyAlarms = throttle(this.checkAndNotifyAlarms, ALARM_SOUND_THROTLING_TIME_MS);
 
   playSound = (severity) => {
+    // Only the leader tab plays sounds
+    if (!this.isLeader) return;
     if (severity === severityEnum.warning) {
       this.warningSound.play();
     } else if (severity === severityEnum.serious) {
@@ -184,6 +252,7 @@ export default class AlarmAudio extends Component {
     this.clearCriticalTimeout();
     this.criticalTimeoutRef = setTimeout(() => {
       this.criticalTimeoutRef = null;
+      if (!this.isLeader) return;
       this.criticalSound.play();
     }, ALARM_SOUND_THROTLING_TIME_MS);
   };
