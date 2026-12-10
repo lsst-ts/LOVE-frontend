@@ -33,6 +33,20 @@ import warningFile from '../../../sounds/warning.mp3';
 import seriousFile from '../../../sounds/serious.mp3';
 import criticalFile from '../../../sounds/critical.mp3';
 
+const MUTED_SEVERITY = severityEnum.critical + 1;
+
+/**
+ * Get the minimum severity that plays sounds from the alarms configuration.
+ * If minSeveritySound is missing, "mute" or "muted", no sound is played.
+ */
+const getMinSeveritySound = (alarmsConfig) => {
+  const minSeveritySound = alarmsConfig?.minSeveritySound?.trim().toLowerCase();
+  if (!minSeveritySound || minSeveritySound === 'mute' || minSeveritySound === 'muted') {
+    return MUTED_SEVERITY;
+  }
+  return severityEnum[minSeveritySound];
+};
+
 const TAB_LEADERSHIP_NAME = 'love-alarm-audio';
 const USER_ACTIVATION_EVENTS = ['pointerdown', 'keydown', 'touchend'];
 
@@ -72,7 +86,8 @@ export default class AlarmAudio extends Component {
   constructor(props) {
     super(props);
     this.state = {
-      minSeveritySound: severityEnum.critical + 1,
+      // Read the config on mount too, it may already be loaded
+      minSeveritySound: getMinSeveritySound(props.alarmsConfig),
     };
 
     this.isLeader = false;
@@ -155,13 +170,7 @@ export default class AlarmAudio extends Component {
 
   componentDidUpdate = (prevProps, prevState) => {
     if (this.props.alarmsConfig && !isEqual(this.props.alarmsConfig, prevProps.alarmsConfig)) {
-      const minSeveritySound = this.props.alarmsConfig.minSeveritySound?.trim().toLowerCase();
-      if (!minSeveritySound || minSeveritySound === 'mute' || minSeveritySound === 'muted') {
-        // If minSeveritySound is null or "mute" or "muted", then do not play any sound
-        this.setState({ minSeveritySound: severityEnum.critical + 1 });
-      } else {
-        this.setState({ minSeveritySound: severityEnum[minSeveritySound] });
-      }
+      this.setState({ minSeveritySound: getMinSeveritySound(this.props.alarmsConfig) });
     }
 
     if (this.props.alarms) {

@@ -274,6 +274,13 @@ describe('AlarmAudio', () => {
       expect(playCounts()).toEqual(expected);
     });
 
+    it('applies the config when it is already loaded on mount', () => {
+      renderResult = render(<AlarmAudio alarms={[]} alarmsConfig={config} />);
+      leadership.become(true);
+      update([alarm('A', warning)]);
+      expect(playCount('warning')).toBe(1);
+    });
+
     it('plays nothing when there is no minSeveritySound', () => {
       config = {};
       setup();
