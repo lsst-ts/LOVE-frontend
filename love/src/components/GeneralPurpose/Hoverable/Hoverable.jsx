@@ -18,6 +18,7 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 */
 
 import React, { Component } from 'react';
+import ReactDOM from 'react-dom';
 import PropTypes from 'prop-types';
 import Trigger from './Trigger';
 import Float from './Float';
@@ -45,6 +46,13 @@ export default class Hoverable extends Component {
     right: PropTypes.bool,
     /** Indicates if second component should be placed inside the first */
     inside: PropTypes.bool,
+    /**
+     * Render the float component in a portal attached to document.body, positioned
+     * relative to the viewport. Use it when the trigger lives inside positioned or
+     * scrollable containers, where absolute positioning would misplace the float.
+     * Ignored when `inside` is true.
+     */
+    portal: PropTypes.bool,
   };
 
   static defaultProps = {};
@@ -79,6 +87,15 @@ export default class Hoverable extends Component {
     });
   };
 
+  renderOutsideFloat() {
+    const float = (
+      <Float {...this.props} hide={this.hide} position={this.state.position} fixed={this.props.portal}>
+        {this.props.children[1]}
+      </Float>
+    );
+    return this.props.portal ? ReactDOM.createPortal(float, document.body) : float;
+  }
+
   render() {
     return (
       <>
@@ -91,11 +108,7 @@ export default class Hoverable extends Component {
           )}
         </Trigger>
 
-        {this.props.children[1] && this.state.display && !this.props.inside && (
-          <Float {...this.props} hide={this.hide} position={this.state.position}>
-            {this.props.children[1]}
-          </Float>
-        )}
+        {this.props.children[1] && this.state.display && !this.props.inside && this.renderOutsideFloat()}
       </>
     );
   }

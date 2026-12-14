@@ -23,4 +23,5 @@ this program. If not, see <http://www.gnu.org/licenses/>.
   color: var(--base-font-color);
   padding: 0.5em;
   border-radius: 7px;
+  z-index: 1000;
 }

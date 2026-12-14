@@ -45,6 +45,7 @@ export default function TimestampDisplay({ timestamp, taiToUtc, className, defVa
   const displayValue = timestamp ? relativeTime(timestamp, taiToUtc) : defValue;
 
   const onClick = () => {
+    if (!timestamp) return;
     navigator.clipboard.writeText(copyValue);
     setCopied(true);
   };
@@ -56,11 +57,13 @@ export default function TimestampDisplay({ timestamp, taiToUtc, className, defVa
   };
 
   return (
-    <Hoverable bottom>
+    <Hoverable bottom portal>
       <div className={[className, styles.dataCell].join(' ')} onClick={onClick} onMouseOut={cleanCopied}>
         {displayValue}
       </div>
-      <div className={styles.tooltip}>{copied ? 'Copied!' : hoverValue + ' (click to copy ISO str)'}</div>
+      {timestamp ? (
+        <div className={styles.tooltip}>{copied ? 'Copied!' : hoverValue + ' (click to copy ISO str)'}</div>
+      ) : null}
     </Hoverable>
   );
 }

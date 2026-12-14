@@ -29,7 +29,7 @@ const Float = (props) => {
   if (props.left) hOff = 100;
 
   let style = {
-    position: 'absolute',
+    position: props.fixed ? 'fixed' : 'absolute',
     left: props.position[0],
     top: props.position[1],
   };
