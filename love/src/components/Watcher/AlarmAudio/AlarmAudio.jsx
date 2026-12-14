@@ -3,7 +3,9 @@ This file is part of LOVE-frontend.
 
 Copyright (c) 2023 Inria Chile.
 
-Developed by Inria Chile.
+Developed by Inria Chile and the Telescope and Site Software team.
+
+Developed for the Vera C. Rubin Observatory Telescope and Site Systems.
 
 This program is free software: you can redistribute it and/or modify it under 
 the terms of the GNU General Public License as published by the Free Software 
@@ -19,24 +21,46 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 
 import React, { Component } from 'react';
 import PropTypes from 'prop-types';
-import { Howl } from 'howler';
+import { Howl, Howler } from 'howler';
 import isEqual from 'lodash/isEqual';
 import { throttle } from 'lodash';
 
 import { severityEnum, ALARM_SOUND_THROTLING_TIME_MS } from 'Config';
 
 import { isAcknowledged, isMuted, isActive } from '../AlarmUtils';
-import newWarningFile from '../../../sounds/new_warning.mp3';
-import newSeriousFile from '../../../sounds/new_serious.mp3';
-import newCriticalFile from '../../../sounds/new_critical.mp3';
-import increasedWarningFile from '../../../sounds/increased_warning.mp3';
-import increasedSeriousFile from '../../../sounds/increased_serious.mp3';
-import increasedCriticalFile from '../../../sounds/increased_critical.mp3';
-import unackedWarningFile from '../../../sounds/unacked_warning.mp3';
-import unackedSeriousFile from '../../../sounds/unacked_serious.mp3';
-import unackedCriticalFile from '../../../sounds/unacked_critical.mp3';
-import stillCriticalFile from '../../../sounds/still_critical.mp3';
+import requestTabLeadership from './tabLeader';
+import warningFile from '../../../sounds/warning.mp3';
+import seriousFile from '../../../sounds/serious.mp3';
+import criticalFile from '../../../sounds/critical.mp3';
 
+const MUTED_SEVERITY = severityEnum.critical + 1;
+
+/**
+ * Get the minimum severity that plays sounds from the alarms configuration.
+ * If minSeveritySound is missing, "mute" or "muted", no sound is played.
+ */
+const getMinSeveritySound = (alarmsConfig) => {
+  const minSeveritySound = alarmsConfig?.minSeveritySound?.trim().toLowerCase();
+  if (!minSeveritySound || minSeveritySound === 'mute' || minSeveritySound === 'muted') {
+    return MUTED_SEVERITY;
+  }
+  return severityEnum[minSeveritySound];
+};
+
+const TAB_LEADERSHIP_NAME = 'love-alarm-audio';
+const USER_ACTIVATION_EVENTS = ['pointerdown', 'keydown', 'touchend'];
+
+/**
+ * Component that plays sounds when alarms are triggered.
+ *
+ * It is rendered in every open tab, but only one tab (the leader) actually plays the sounds,
+ * otherwise every alarm would be heard once per open tab.
+ * The leader keeps playing sounds even when it is not focused or visible.
+ * When the leader tab is closed another tab takes over.
+ * A tab only competes for leadership once it is allowed to play audio
+ * (browsers' autoplay policies require a user interaction first),
+ * so a tab that would be silent never becomes the leader.
+ */
 export default class AlarmAudio extends Component {
   static propTypes = {
     /** List of all the alarms that are displayed */
@@ -62,141 +86,91 @@ export default class AlarmAudio extends Component {
   constructor(props) {
     super(props);
     this.state = {
-      minSeveritySound: severityEnum.critical + 1,
+      // Read the config on mount too, it may already be loaded
+      minSeveritySound: getMinSeveritySound(props.alarmsConfig),
     };
 
-    this.numCriticals = 0;
+    this.isLeader = false;
+    this.releaseLeadership = null;
 
-    this.newWarningSound = new Howl({
-      src: [newWarningFile],
-      onplayerror: () => {
-        console.error('Error playing sound for warning alarm: ', newWarningFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for warning alarm: ', newWarningFile);
-      },
-    });
-
-    this.newSeriousSound = new Howl({
-      src: [newSeriousFile],
-      onplayerror: () => {
-        console.error('Error playing sound for serious alarm: ', newSeriousFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for serious alarm: ', newSeriousFile);
-      },
-    });
-
-    this.newCriticalSound = new Howl({
-      src: [newCriticalFile],
-      onplayerror: () => {
-        console.error('Error playing sound for critical alarm: ', newCriticalFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for critical alarm: ', newCriticalFile);
-      },
-      onend: () => {
-        this.createStillCriticalTimeout();
-      },
-    });
-
-    this.increasedWarningSound = new Howl({
-      src: [increasedWarningFile],
-      onplayerror: () => {
-        console.error('Error playing sound for warning alarm: ', increasedWarningFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for warning alarm: ', increasedWarningFile);
-      },
-    });
-
-    this.increasedSeriousSound = new Howl({
-      src: [increasedSeriousFile],
-      onplayerror: () => {
-        console.error('Error playing sound for serious alarm: ', increasedSeriousFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for serious alarm: ', increasedSeriousFile);
-      },
-    });
-
-    this.increasedCriticalSound = new Howl({
-      src: [increasedCriticalFile],
-      onplayerror: () => {
-        console.error('Error playing sound for critical alarm: ', increasedCriticalFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for critical alarm: ', increasedCriticalFile);
-      },
-      onend: () => {
-        this.createStillCriticalTimeout();
-      },
-    });
-
-    this.unackedWarningSound = new Howl({
-      src: [unackedWarningFile],
-      onplayerror: () => {
-        console.error('Error playing sound for warning alarm: ', unackedWarningFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for warning alarm: ', unackedWarningFile);
-      },
-    });
-
-    this.unackedSeriousSound = new Howl({
-      src: [unackedSeriousFile],
-      onplayerror: () => {
-        console.error('Error playing sound for serious alarm: ', unackedSeriousFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for serious alarm: ', unackedSeriousFile);
-      },
-    });
-
-    this.unackedCriticalSound = new Howl({
-      src: [unackedCriticalFile],
-      onplayerror: () => {
-        console.error('Error playing sound for critical alarm: ', unackedCriticalFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for critical alarm: ', unackedCriticalFile);
-      },
-      onend: () => {
-        this.createStillCriticalTimeout();
-      },
-    });
-
-    this.stillCriticalSound = new Howl({
-      src: [stillCriticalFile],
-      onplayerror: () => {
-        console.error('Error playing sound for critical alarm: ', stillCriticalFile);
-      },
-      onloaderror: () => {
-        console.error('Error loading sound for critical alarm: ', stillCriticalFile);
-      },
-      onend: () => {
-        this.createStillCriticalTimeout();
-      },
-    });
+    this.warningSound = this.createSound(warningFile, 'warning');
+    this.seriousSound = this.createSound(seriousFile, 'serious');
+    // While a critical alarm is active, the critical sound is repeated in a cycle
+    this.criticalSound = this.createSound(criticalFile, 'critical', () => this.createCriticalTimeout());
   }
+
+  createSound = (file, severityName, onend) => {
+    return new Howl({
+      src: [file],
+      onplayerror: () => {
+        console.error(`Error playing sound for ${severityName} alarm: `, file);
+      },
+      onloaderror: () => {
+        console.error(`Error loading sound for ${severityName} alarm: `, file);
+      },
+      ...(onend ? { onend } : {}),
+    });
+  };
 
   componentDidMount = () => {
     this.props.subscribeToStreams();
+    if (this.canPlayAudio()) {
+      this.requestLeadership();
+    } else {
+      USER_ACTIVATION_EVENTS.forEach((event) => window.addEventListener(event, this.onUserActivation, true));
+    }
   };
 
   componentWillUnmount = () => {
     this.props.unsubscribeToStreams();
+    this.removeUserActivationListeners();
+    if (this.releaseLeadership) {
+      this.releaseLeadership();
+      this.releaseLeadership = null;
+    }
+    this.throtCheckAndNotifyAlarms.cancel();
+    this.stopAllSounds();
+  };
+
+  /**
+   * Whether the browser allows this tab to play audio,
+   * i.e. the user has interacted with it or autoplay is allowed.
+   */
+  canPlayAudio = () => {
+    if (!navigator.userActivation) return true;
+    return navigator.userActivation.hasBeenActive || Howler.ctx?.state === 'running';
+  };
+
+  onUserActivation = () => {
+    this.removeUserActivationListeners();
+    this.requestLeadership();
+  };
+
+  removeUserActivationListeners = () => {
+    USER_ACTIVATION_EVENTS.forEach((event) => window.removeEventListener(event, this.onUserActivation, true));
+  };
+
+  requestLeadership = () => {
+    if (this.releaseLeadership) return;
+    this.releaseLeadership = requestTabLeadership(TAB_LEADERSHIP_NAME, this.onLeadershipChange);
+  };
+
+  onLeadershipChange = (isLeader) => {
+    this.isLeader = isLeader;
+    if (isLeader) {
+      // Take over: keep notifying alarms that are still active (e.g. the critical cycle).
+      // Comparing the alarms against themselves avoids replaying sounds already heard in the previous leader.
+      if (this.props.alarms?.length > 0) {
+        this.checkAndNotifyAlarms(this.props.alarms, this.props.alarms);
+      }
+    } else {
+      this.stopAllSounds();
+    }
   };
 
   componentDidUpdate = (prevProps, prevState) => {
     if (this.props.alarmsConfig && !isEqual(this.props.alarmsConfig, prevProps.alarmsConfig)) {
-      const minSeveritySound = this.props.alarmsConfig.minSeveritySound?.trim().toLowerCase();
-      if (!minSeveritySound || minSeveritySound === 'mute' || minSeveritySound === 'muted') {
-        // If minSeveritySound is null or "mute" or "muted", then do not play any sound
-        this.setState({ minSeveritySound: severityEnum.critical + 1 });
-      } else {
-        this.setState({ minSeveritySound: severityEnum[minSeveritySound] });
-      }
+      this.setState({ minSeveritySound: getMinSeveritySound(this.props.alarmsConfig) });
     }
 
     if (this.props.alarms) {
@@ -214,63 +188,48 @@ export default class AlarmAudio extends Component {
   /**
    * Function to check if the alarms have changed and notify the user
    *
-   * If the alarms have changed, then check if the new alarms are more severe than the old alarms
-   * If they are, then play the appropriate sound
-   * If they are not, then check if the old alarms were acknowledged
-   * If they were, then stop the critical sound
-   * If they were not, then do nothing
+   * Find the highest severity among the active, unacknowledged and unmuted alarms.
+   * If it is below the configured minimum severity, stop all sounds.
+   * Otherwise:
+   * - Critical: play the critical sound, which keeps repeating while the alarm stays critical.
+   * - Warning or serious: play the corresponding sound only if an alarm with that severity
+   *   is new, changed its severity or got unacknowledged.
    *
    * @param {*} newAlarms
    * @param {*} oldAlarms
    */
   checkAndNotifyAlarms = (newAlarms, oldAlarms) => {
-    const newHighestAlarm = { severity: severityEnum.ok, type: 'new' };
+    let highestSeverity = severityEnum.ok;
+    let highestChanged = false;
+
     newAlarms.forEach((newAlarm) => {
-      // Evaluate alarm severity if it is active,
-      // not acknowledged, not muted and
-      // severity is greater than the current highest alarm
-      if (
-        isActive(newAlarm) &&
-        !isAcknowledged(newAlarm) &&
-        !isMuted(newAlarm) &&
-        newAlarm.severity.value > newHighestAlarm.severity
-      ) {
-        newHighestAlarm.severity = newAlarm.severity.value;
+      if (!isActive(newAlarm) || isAcknowledged(newAlarm) || isMuted(newAlarm)) return;
 
-        const oldAlarm = oldAlarms.find((oldAlarm) => {
-          return oldAlarm.name.value === newAlarm.name.value;
-        });
-        if (oldAlarm) {
-          if (newAlarm.severity.value === oldAlarm.severity.value) {
-            // If the alarm severity is the same,
-            // play the "still" sound
-            newHighestAlarm.type = 'still';
-          } else if (newAlarm.severity.value > oldAlarm.severity.value && oldAlarm.severity.value > severityEnum.ok) {
-            // If the alarm severity increased,
-            // play the "increased" sound
-            newHighestAlarm.type = 'increased';
-          } else if (newAlarm.severity.value > oldAlarm.severity.value && oldAlarm.severity.value === severityEnum.ok) {
-            // If the alarm severity increased,
-            // but the old alarm was not active,
-            // play the "new" sound
-            newHighestAlarm.type = 'new';
-          }
+      const severity = newAlarm.severity.value;
+      if (severity < highestSeverity) return;
 
-          if (isAcknowledged(oldAlarm)) {
-            // If the alarm got unacknowledged,
-            // play the "unacked" sound
-            newHighestAlarm.type = 'unacked';
-          }
-        }
+      const oldAlarm = oldAlarms.find((alarm) => alarm.name.value === newAlarm.name.value);
+      const changed = !oldAlarm || oldAlarm.severity.value !== severity || isAcknowledged(oldAlarm);
+
+      if (severity > highestSeverity) {
+        highestSeverity = severity;
+        highestChanged = changed;
+      } else {
+        highestChanged = highestChanged || changed;
       }
     });
 
-    if (newHighestAlarm.severity >= this.state.minSeveritySound) {
-      this.stopAllSounds();
-      this.playSound(newHighestAlarm.severity, newHighestAlarm.type);
-    } else if (newHighestAlarm.severity < this.state.minSeveritySound) {
+    if (highestSeverity < this.state.minSeveritySound) {
       this.stopAllSounds();
       this.throtCheckAndNotifyAlarms.cancel();
+      return;
+    }
+
+    this.stopAllSounds();
+    // Critical alarms are always notified (and keep repeating),
+    // warning and serious only when something changed
+    if (highestSeverity === severityEnum.critical || highestChanged) {
+      this.playSound(highestSeverity);
     }
   };
 
@@ -279,95 +238,39 @@ export default class AlarmAudio extends Component {
    */
   throtCheckAndNotifyAlarms = throttle(this.checkAndNotifyAlarms, ALARM_SOUND_THROTLING_TIME_MS);
 
-  playSound = (severity, type) => {
+  playSound = (severity) => {
+    // Only the leader tab plays sounds
+    if (!this.isLeader) return;
     if (severity === severityEnum.warning) {
-      switch (type) {
-        case 'new': {
-          this.newWarningSound.play();
-          break;
-        }
-        case 'increased': {
-          this.increasedWarningSound.play();
-          break;
-        }
-        case 'unacked': {
-          this.unackedWarningSound.play();
-          break;
-        }
-        default:
-          break;
-      }
+      this.warningSound.play();
     } else if (severity === severityEnum.serious) {
-      switch (type) {
-        case 'new': {
-          this.newSeriousSound.play();
-          break;
-        }
-        case 'increased': {
-          this.increasedSeriousSound.play();
-          break;
-        }
-        case 'unacked': {
-          this.unackedSeriousSound.play();
-          break;
-        }
-        default:
-          break;
-      }
+      this.seriousSound.play();
     } else if (severity === severityEnum.critical) {
-      switch (type) {
-        case 'new': {
-          this.newCriticalSound.play();
-          break;
-        }
-        case 'increased': {
-          this.increasedCriticalSound.play();
-          break;
-        }
-        case 'unacked': {
-          this.unackedCriticalSound.play();
-          break;
-        }
-        case 'still': {
-          this.stillCriticalSound.play();
-          break;
-        }
-        default:
-          break;
-      }
+      this.criticalSound.play();
     }
   };
 
-  stillCriticalTimeout = () => {
-    return setTimeout(() => {
-      this.stillCriticalSound.play();
+  clearCriticalTimeout = () => {
+    if (this.criticalTimeoutRef) {
+      clearTimeout(this.criticalTimeoutRef);
+      this.criticalTimeoutRef = null;
+    }
+  };
+
+  createCriticalTimeout = () => {
+    this.clearCriticalTimeout();
+    this.criticalTimeoutRef = setTimeout(() => {
+      this.criticalTimeoutRef = null;
+      if (!this.isLeader) return;
+      this.criticalSound.play();
     }, ALARM_SOUND_THROTLING_TIME_MS);
   };
 
-  clearStillCriticalTimeout = () => {
-    if (this.stillCriticalTimeoutRef) {
-      clearTimeout(this.stillCriticalTimeoutRef);
-      this.stillCriticalTimeoutRef = null;
-    }
-  };
-
-  createStillCriticalTimeout = () => {
-    this.clearStillCriticalTimeout();
-    this.stillCriticalTimeoutRef = this.stillCriticalTimeout();
-  };
-
   stopAllSounds = () => {
-    this.clearStillCriticalTimeout();
-    this.newWarningSound.stop();
-    this.newSeriousSound.stop();
-    this.newCriticalSound.stop();
-    this.increasedWarningSound.stop();
-    this.increasedSeriousSound.stop();
-    this.increasedCriticalSound.stop();
-    this.unackedWarningSound.stop();
-    this.unackedSeriousSound.stop();
-    this.unackedCriticalSound.stop();
-    this.stillCriticalSound.stop();
+    this.clearCriticalTimeout();
+    this.warningSound.stop();
+    this.seriousSound.stop();
+    this.criticalSound.stop();
   };
 
   render() {
