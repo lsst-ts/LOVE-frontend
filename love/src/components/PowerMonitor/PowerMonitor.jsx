@@ -119,6 +119,10 @@ function getATSMode(automaticMainsFailure, loadTakeover, fixedPower) {
   return <span title="UNKNOWN">UNKNOWN</span>;
 }
 
+function isCSCEnabled(summaryState) {
+  return CSCDetail.states[summaryState]?.name === 'ENABLED';
+}
+
 function PowerMonitor({
   upsState,
   secondaryGeneratorState,
@@ -395,23 +399,65 @@ function PowerMonitor({
     }));
   }, [serverRoomUPS2Timestamp]);
 
-  const gridOff = atsMainsFailure;
-  const secondaryGeneratorLoadTakeover =
-    secondaryGeneratorRunning && secondaryGeneratorApparentPower >= GENERATOR_LOADTAKEOVER_THRESHOLD_KVA;
-  const primaryGeneratorLoadTakeover =
-    primaryGeneratorRunning && primaryGeneratorApparentPower >= GENERATOR_LOADTAKEOVER_THRESHOLD_KVA;
-  const generatorLoadTakeover = secondaryGeneratorLoadTakeover || primaryGeneratorLoadTakeover;
-  const noSource = gridOff && !generatorLoadTakeover;
+  /**
+   * Telemetry from a CSC is only trusted while the CSC is ENABLED and the
+   * relevant values have been received. Otherwise the derived statuses
+   * are unknown (null) and UNKNOWN placeholders are displayed, instead of
+   * reporting false negatives, e.g. ON BATTERY, based on stale or missing data.
+   */
+  const atsDataAvailable = isCSCEnabled(atsState) && typeof atsMainsFailure === 'boolean';
+  const primaryGeneratorDataAvailable =
+    isCSCEnabled(primaryGeneratorState) && typeof primaryGeneratorRunning === 'boolean';
+  const secondaryGeneratorDataAvailable =
+    isCSCEnabled(secondaryGeneratorState) && typeof secondaryGeneratorRunning === 'boolean';
 
-  const gridStatus = gridOff ? 'NO POWER' : 'ONLINE';
-  const secondaryGeneratorStatus = secondaryGeneratorRunning ? 'RUNNING' : 'STOPPED';
-  const primaryGeneratorStatus = primaryGeneratorRunning ? 'RUNNING' : 'STOPPED';
-  const atsStatus = noSource ? 'NO SOURCE' : 'HEALTHY';
-  const upsStatus = noSource ? 'ON BATTERY' : 'ONLINE';
+  const gridOff = atsDataAvailable ? atsMainsFailure : null;
+  const secondaryGeneratorLoadTakeover = secondaryGeneratorDataAvailable
+    ? secondaryGeneratorRunning && secondaryGeneratorApparentPower >= GENERATOR_LOADTAKEOVER_THRESHOLD_KVA
+    : null;
+  const primaryGeneratorLoadTakeover = primaryGeneratorDataAvailable
+    ? primaryGeneratorRunning && primaryGeneratorApparentPower >= GENERATOR_LOADTAKEOVER_THRESHOLD_KVA
+    : null;
+  let generatorLoadTakeover = null;
+  if (secondaryGeneratorLoadTakeover || primaryGeneratorLoadTakeover) {
+    generatorLoadTakeover = true;
+  } else if (secondaryGeneratorLoadTakeover === false && primaryGeneratorLoadTakeover === false) {
+    generatorLoadTakeover = false;
+  }
+  let noSource = null;
+  if (gridOff === false || generatorLoadTakeover === true) {
+    noSource = false;
+  } else if (gridOff === true && generatorLoadTakeover === false) {
+    noSource = true;
+  }
 
-  const atsSource = noSource ? 'NO SOURCE' : generatorLoadTakeover ? 'GENERATOR' : 'UTILITY';
+  const gridStatus = gridOff === null ? 'UNKNOWN' : gridOff ? 'NO POWER' : 'ONLINE';
+  const secondaryGeneratorStatus = !secondaryGeneratorDataAvailable
+    ? 'UNKNOWN'
+    : secondaryGeneratorRunning
+    ? 'RUNNING'
+    : 'STOPPED';
+  const primaryGeneratorStatus = !primaryGeneratorDataAvailable
+    ? 'UNKNOWN'
+    : primaryGeneratorRunning
+    ? 'RUNNING'
+    : 'STOPPED';
+  const atsStatus = noSource === null ? 'UNKNOWN' : noSource ? 'NO SOURCE' : 'HEALTHY';
+  const upsStatus = noSource === null ? 'UNKNOWN' : noSource ? 'ON BATTERY' : 'ONLINE';
+
+  let atsSource = 'UNKNOWN';
+  if (noSource === true) {
+    atsSource = 'NO SOURCE';
+  } else if (generatorLoadTakeover === true) {
+    atsSource = 'GENERATOR';
+  } else if (gridOff === false && generatorLoadTakeover === false) {
+    atsSource = 'UTILITY';
+  }
   const atsUtilityInput = (
-    <InputPresent present={!gridOff} title={!gridOff ? 'Utility input present' : 'Utility input not present'} />
+    <InputPresent
+      present={gridOff === null ? null : !gridOff}
+      title={!gridOff ? 'Utility input present' : 'Utility input not present'}
+    />
   );
   const atsGeneratorInput = (
     <InputPresent
@@ -419,7 +465,7 @@ function PowerMonitor({
       title={generatorLoadTakeover ? 'Generator input present' : 'Generator input not present'}
     />
   );
-  const atsOutputUPS = noSource ? 'NO POWER' : 'ENERGIZED';
+  const atsOutputUPS = noSource === null ? 'UNKNOWN' : noSource ? 'NO POWER' : 'ENERGIZED';
 
   const mainUPSCache = deviceCache[DEVICE_SENSOR_NAME.MAIN_UPS];
   const auxUPSCache = deviceCache[DEVICE_SENSOR_NAME.AUX_UPS];
@@ -429,20 +475,28 @@ function PowerMonitor({
   const serverRoomUPS1NoBattery = serverRoommUPS1Battery === 0 || serverRoommUPS1Battery === null;
   const serverRoomUPS2NoBattery = serverRoomUPS2Battery === 0 || serverRoomUPS2Battery === null;
 
-  const criticalLoadStatus = noSource && mainUPSNoBattery ? 'NO POWER' : 'ONLINE';
-  const serverRoomLoadStatus = noSource && serverRoomUPS1NoBattery && serverRoomUPS2NoBattery ? 'NO POWER' : 'ONLINE';
-  const auxTelLoadStatus = noSource && auxUPSNoBattery ? 'NO POWER' : 'ONLINE';
-  const nonCriticalLoadStatus = noSource ? 'NO POWER' : 'ONLINE';
+  const getLoadStatus = (noBattery) => {
+    if (noSource === null) return 'UNKNOWN';
+    return noSource && noBattery ? 'NO POWER' : 'ONLINE';
+  };
+  const criticalLoadStatus = getLoadStatus(mainUPSNoBattery);
+  const serverRoomLoadStatus = getLoadStatus(serverRoomUPS1NoBattery && serverRoomUPS2NoBattery);
+  const auxTelLoadStatus = getLoadStatus(auxUPSNoBattery);
+  const nonCriticalLoadStatus = getLoadStatus(true);
 
-  const gridVoltageLL = validNumbers(atsMainsVoltageL1L2, atsMainsVoltageL2L3, atsMainsVoltageL3L1)
-    ? (atsMainsVoltageL1L2 + atsMainsVoltageL2L3 + atsMainsVoltageL3L1) / 3
-    : null;
-  const gridVoltageLN = validNumbers(atsMainsVoltageL1N, atsMainsVoltageL2N, atsMainsVoltageL3N)
-    ? (atsMainsVoltageL1N + atsMainsVoltageL2N + atsMainsVoltageL3N) / 3
-    : null;
-  const gridFrequency = validNumbers(atsMainsFrequencyL1, atsMainsFrequencyL2, atsMainsFrequencyL3)
-    ? Math.round((atsMainsFrequencyL1 + atsMainsFrequencyL2 + atsMainsFrequencyL3) / 3)
-    : null;
+  const atsPower = atsDataAvailable && validNumbers(atsMainsPower) ? atsMainsPower : null;
+  const gridVoltageLL =
+    atsDataAvailable && validNumbers(atsMainsVoltageL1L2, atsMainsVoltageL2L3, atsMainsVoltageL3L1)
+      ? (atsMainsVoltageL1L2 + atsMainsVoltageL2L3 + atsMainsVoltageL3L1) / 3
+      : null;
+  const gridVoltageLN =
+    atsDataAvailable && validNumbers(atsMainsVoltageL1N, atsMainsVoltageL2N, atsMainsVoltageL3N)
+      ? (atsMainsVoltageL1N + atsMainsVoltageL2N + atsMainsVoltageL3N) / 3
+      : null;
+  const gridFrequency =
+    atsDataAvailable && validNumbers(atsMainsFrequencyL1, atsMainsFrequencyL2, atsMainsFrequencyL3)
+      ? Math.round((atsMainsFrequencyL1 + atsMainsFrequencyL2 + atsMainsFrequencyL3) / 3)
+      : null;
 
   const mainUPSInputVoltage = validNumbers(
     mainUPSCache.inputVoltage1,
@@ -581,18 +635,28 @@ function PowerMonitor({
   const criticalLoadPower = mainUPSOutputPower;
   const auxtelLoadPower = auxUPSOutputPower;
   const serverRoomLoadPower = serverRoomUPS1OutputPowerKW + serverRoomUPS2OutputPowerKW;
-  const nonCriticalLoadPower =
-    atsMainsPower +
-    primaryGeneratorActivePower +
-    secondaryGeneratorActivePower -
-    criticalLoadPower -
-    serverRoomLoadPower -
-    auxtelLoadPower;
+  const nonCriticalLoadPower = validNumbers(
+    atsPower,
+    primaryGeneratorActivePower,
+    secondaryGeneratorActivePower,
+    criticalLoadPower,
+    serverRoomLoadPower,
+    auxtelLoadPower,
+  )
+    ? atsPower +
+      primaryGeneratorActivePower +
+      secondaryGeneratorActivePower -
+      criticalLoadPower -
+      serverRoomLoadPower -
+      auxtelLoadPower
+    : null;
 
   const criticalLoadUsage = mainUPSLoad;
   const auxtelLoadUsage = auxUPSLoad;
   const serverRoomLoadUsage = (serverRoomLoadPower / (2 * DEVICE_MAX_LOAD_KW.SERVER_ROOM_UPS)) * 100;
-  const nonCriticalLoadUsage = (nonCriticalLoadPower / DEVICE_MAX_LOAD_KW.NON_CRITICAL) * 100;
+  const nonCriticalLoadUsage = validNumbers(nonCriticalLoadPower)
+    ? (nonCriticalLoadPower / DEVICE_MAX_LOAD_KW.NON_CRITICAL) * 100
+    : null;
 
   const gridConditions = [];
   const primaryGeneratorConditions = [];
@@ -694,8 +758,14 @@ function PowerMonitor({
             utilityInput={atsUtilityInput}
             generatorInput={atsGeneratorInput}
             outputUPS={atsOutputUPS}
-            mode={getATSMode(atsAutomaticMainsFailure, atsLoadTakeover, atsFixedPower)}
-            power={atsMainsPower}
+            mode={
+              atsDataAvailable ? (
+                getATSMode(atsAutomaticMainsFailure, atsLoadTakeover, atsFixedPower)
+              ) : (
+                <span title="UNKNOWN">UNKNOWN</span>
+              )
+            }
+            power={atsPower}
             conditions={atsConditions}
             hovered={hoveredATS}
             onMouseEnter={() => setHoveredDevices(DEVICE_HOVER_GROUP.ATS)}

@@ -3122,6 +3122,7 @@ export const POWER_MONITOR_CRITICALITY_MAPPING = {
   HIGH: 'alert',
   MEDIUM: 'warning',
   LOW: 'ok',
+  UNKNOWN: 'unknown',
 };
 
 export const POWER_MONITOR_STABILITY_MAPPING = {

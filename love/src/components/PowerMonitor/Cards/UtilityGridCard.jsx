@@ -19,6 +19,7 @@ import PropTypes from 'prop-types';
 import StatusText from 'components/GeneralPurpose/StatusText/StatusText';
 import { POWER_MONITOR_STATUS_MAPPING } from 'Config';
 import { validNumbers } from 'Utils';
+import { getStatusClass } from '../utils';
 import styles from '../PowerMonitor.module.css';
 
 function UtilityGridCard({
@@ -34,7 +35,7 @@ function UtilityGridCard({
   onMouseLeave,
 }) {
   const isOk = POWER_MONITOR_STATUS_MAPPING[status] === 'ok';
-  const statusClass = isOk ? styles.ok : styles.alert;
+  const statusClass = getStatusClass(status);
   const opacityClass = isOk || hovered ? '' : styles.hiddenOpacity;
   return (
     <div

@@ -19,8 +19,8 @@ import PropTypes from 'prop-types';
 import ProgressBar from 'components/GeneralPurpose/ProgressBar/ProgressBar';
 import SegmentedProgressBar from 'components/GeneralPurpose/ProgressBar/SegmentedProgressBar';
 import { formatSecondsToDigital, validNumbers } from 'Utils';
-import { POWER_MONITOR_STATUS_MAPPING } from 'Config';
 import DeviceStatus from '../DeviceStatus';
+import { getStatusClass } from '../utils';
 import styles from '../PowerMonitor.module.css';
 
 function UPSCard({
@@ -44,7 +44,7 @@ function UPSCard({
 }) {
   const batteryBarClass =
     battery >= 60 ? styles.segmentedBarOk : battery >= 30 ? styles.segmentedBarWarning : styles.segmentedBarCritical;
-  const statusClass = POWER_MONITOR_STATUS_MAPPING[status] === 'ok' ? styles.ok : styles.alert;
+  const statusClass = getStatusClass(status);
   const batteryTimeRemainingText = validNumbers(batteryTimeRemaining)
     ? formatSecondsToDigital(batteryTimeRemaining).slice(0, -3)
     : 'N/A';

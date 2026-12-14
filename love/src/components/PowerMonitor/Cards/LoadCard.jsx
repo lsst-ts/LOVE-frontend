@@ -24,6 +24,7 @@ import {
 } from 'Config';
 import { validNumbers } from 'Utils';
 import InputPresent from '../InputPresent';
+import { getStatusClass } from '../utils';
 import styles from '../PowerMonitor.module.css';
 
 function LoadCard({
@@ -39,10 +40,11 @@ function LoadCard({
   onMouseEnter,
   onMouseLeave,
 }) {
-  const inputPresent = POWER_MONITOR_STATUS_MAPPING[status] === 'ok';
+  const statusUnknown = POWER_MONITOR_STATUS_MAPPING[status] === 'unknown';
+  const inputPresent = statusUnknown ? null : POWER_MONITOR_STATUS_MAPPING[status] === 'ok';
   const inputTitle = inputPresent ? 'Input present' : 'Input not present';
-  const statusClass = POWER_MONITOR_STATUS_MAPPING[status] === 'ok' ? styles.ok : styles.alert;
-  const usageText = usage > 80 ? 'HIGH' : usage > 50 ? 'MEDIUM' : 'LOW';
+  const statusClass = getStatusClass(status);
+  const usageText = !validNumbers(usage) ? 'UNKNOWN' : usage > 80 ? 'HIGH' : usage > 50 ? 'MEDIUM' : 'LOW';
   const stabilityText = voltageStdDev >= 8 ? 'HIGHLY UNSTABLE' : voltageStdDev >= 6 ? 'UNSTABLE' : 'STABLE';
   const roundedVoltageStdDev = validNumbers(voltageStdDev) ? `${voltageStdDev.toFixed(2)} V` : 'N/A';
   const opacityClass = hovered == null || hovered ? '' : styles.hiddenOpacity;

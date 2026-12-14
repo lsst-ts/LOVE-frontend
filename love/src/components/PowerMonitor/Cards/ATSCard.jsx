@@ -17,8 +17,8 @@ this program. If not, see <http://www.gnu.org/licenses/>.
 import React from 'react';
 import PropTypes from 'prop-types';
 import { validNumbers } from 'Utils';
-import { POWER_MONITOR_STATUS_MAPPING } from 'Config';
 import DeviceStatus from '../DeviceStatus';
+import { getStatusClass } from '../utils';
 import styles from '../PowerMonitor.module.css';
 
 function ATSCard({
@@ -38,7 +38,7 @@ function ATSCard({
   onMouseEnter,
   onMouseLeave,
 }) {
-  const statusClass = POWER_MONITOR_STATUS_MAPPING[status] === 'ok' ? styles.ok : styles.alert;
+  const statusClass = getStatusClass(status);
   const opacityClass = hovered == null || hovered ? '' : styles.hiddenOpacity;
   return (
     <div
@@ -102,13 +102,13 @@ ATSCard.propTypes = {
   /** The current source of the ATS */
   currentSource: PropTypes.string.isRequired,
   /** The utility input status of the ATS */
-  utilityInput: PropTypes.string.isRequired,
+  utilityInput: PropTypes.node.isRequired,
   /** The generator input status of the ATS */
-  generatorInput: PropTypes.string.isRequired,
+  generatorInput: PropTypes.node.isRequired,
   /** The output to UPS status of the ATS */
   outputUPS: PropTypes.string.isRequired,
   /** The mode of the ATS */
-  mode: PropTypes.string.isRequired,
+  mode: PropTypes.node.isRequired,
   /** The ATS power in kW */
   power: PropTypes.number,
   /** Additional conditions to show in the card */
