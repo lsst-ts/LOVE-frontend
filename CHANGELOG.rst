@@ -2,6 +2,11 @@
 Version History
 ===============
 
+v6.14.0
+-------
+
+* Simplify AudioAlarm component by reducing audio alarms into three types: warning, serious and critical alarms. `<https://github.com/lsst-ts/LOVE-frontend/pull/806>`_
+
 v6.13.0
 -------
 
