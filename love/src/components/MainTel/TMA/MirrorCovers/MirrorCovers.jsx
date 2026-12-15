@@ -575,7 +575,7 @@ export default class MirrorCovers extends Component {
         <g
           style={{
             transition: 'transform 1.5s linear 0s',
-            transform: `rotateZ(${equivalentAzimuthActual}deg)`,
+            transform: `rotateZ(${equivalentAzimuthActual + 180}deg)`,
             transformOrigin: `50% 50%`,
           }}
         >
@@ -793,6 +793,7 @@ export default class MirrorCovers extends Component {
 
         <path
           className={styles.cls8}
+          transform={`translate(0 ${2 * y0}) scale(1 -1)`}
           d="m337.32 118.31-9.19 1.78M340.41 134.25l-9.18 1.78M333.67 119.32l2.97 15.28M53.77 136.03l-9.18-1.78M56.87 120.09l-9.19-1.78M50.13 135.02l2.96-15.28"
         />
 
