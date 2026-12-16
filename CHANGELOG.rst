@@ -2,6 +2,11 @@
 Version History
 ===============
 
+v6.14.1
+-------
+
+* Fix diagram orientation in MirrorCovers component. `<https://github.com/lsst-ts/LOVE-frontend/pull/808>`_
+
 v6.14.0
 -------
 
